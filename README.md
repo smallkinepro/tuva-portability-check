@@ -197,7 +197,7 @@ python -m tuva_portability.layer2.fakesnow_build /path/to/repo --vars '{error_em
 ### Fabric and Databricks (CI only)
 
 On the Epic connector branch (connector models and tests, empty sources) the Spark
-session job passes 32 of 32. Neither job proves the real warehouse: SQL Server is not
+session job and the SQL Server job each pass 32 of 32 (16 models, 16 tests). Neither job proves the real warehouse: SQL Server is not
 Fabric Warehouse, and Spark is not Databricks.
 
 `python -m tuva_portability.layer2.adapter_build REPO --target fabric|spark
