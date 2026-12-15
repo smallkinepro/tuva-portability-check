@@ -37,7 +37,7 @@ STUB_MACRO = """{% macro _tuva_portability_create_stubs(stubs, with_database=tru
   {% for s in stubs %}
     {% set rel = api.Relation.create(database=(s['database'] if with_database else none), schema=s['schema'], identifier=s['table']) %}
     {% do adapter.create_schema(rel) %}
-    {% do adapter.drop_relation(rel) %}
+    {% do run_query('drop table if exists ' ~ rel) %}
     {% set cols = s['columns'] or ['_stub'] %}
     {% set ddl %}
       create table {{ rel }} ({% for c in cols %}{{ adapter.quote(c) }} {{ dbt.type_string() }}{{ "," if not loop.last }}{% endfor %})
@@ -97,6 +97,9 @@ def main(argv=None) -> int:
              for k, v in sorted(infer_source_columns(manifest, SQLGLOT.get(output["type"], output["type"])).items())]
     op = _run([*dbt, "run-operation", "_tuva_portability_create_stubs", *common, "--args",
                json.dumps({"stubs": stubs, "with_database": not args.no_source_database})], project)
+    if op.returncode != 0:
+        print(f"{args.target}: creating source stub tables failed; not building")
+        return 1
     build = [*dbt, "build", *common, "--target-path", "target-build"]
     if args.select:
         build += ["--select", *args.select.split()]

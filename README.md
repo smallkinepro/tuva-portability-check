@@ -166,8 +166,8 @@ evidence, not proof: it reports which adapter and macro branch ran.
 
 | Warehouse | Stand-in | Status |
 | --- | --- | --- |
-| Snowflake | dbt-snowflake + fakesnow in-process (DuckDB underneath) | CI job `fakesnow`, gating for connector models |
-| Fabric | dbt-fabric + SQL Server 2022 container, case-sensitive collation | CI job, experimental (allowed to fail) |
+| Snowflake | dbt-snowflake + fakesnow in-process (DuckDB underneath) | CI job `fakesnow`, gating for connector models. The full build with Tuva Core is informational: fakesnow lacks try_to_timestamp |
+| Fabric | dbt-sqlserver + SQL Server 2022 container, case-sensitive collation | CI job, experimental (allowed to fail). dbt-fabric 1.12 only supports Entra ID logins, so it cannot reach a local SQL Server; dbt-sqlserver runs sqlserver__ macros and falls back to fabric__ |
 | Databricks | dbt-spark `method: session` with Delta jars | CI job, experimental; runs `spark__` macros, not `databricks__` |
 | BigQuery | none | static checks only (goccy/bigquery-emulator cannot run dbt build today) |
 | Redshift | none | static checks only (no faithful local executor) |
@@ -195,6 +195,10 @@ python -m tuva_portability.layer2.fakesnow_build /path/to/repo --vars '{error_em
   `string_split` happily), which is why Layer 1 comes first.
 
 ### Fabric and Databricks (CI only)
+
+On the Epic connector branch (connector models and tests, empty sources) the Spark
+session job passes 32 of 32. Neither job proves the real warehouse: SQL Server is not
+Fabric Warehouse, and Spark is not Databricks.
 
 `python -m tuva_portability.layer2.adapter_build REPO --target fabric|spark
 --profile-file profile.yml` creates empty source tables with a run-operation and
