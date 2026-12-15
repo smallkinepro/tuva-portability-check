@@ -37,6 +37,7 @@ STUB_MACRO = """{% macro _tuva_portability_create_stubs(stubs, with_database=tru
   {% for s in stubs %}
     {% set rel = api.Relation.create(database=(s['database'] if with_database else none), schema=s['schema'], identifier=s['table']) %}
     {% do adapter.create_schema(rel) %}
+    {% do adapter.drop_relation(rel) %}
     {% set cols = s['columns'] or ['_stub'] %}
     {% set ddl %}
       create table {{ rel }} ({% for c in cols %}{{ adapter.quote(c) }} {{ dbt.type_string() }}{{ "," if not loop.last }}{% endfor %})
