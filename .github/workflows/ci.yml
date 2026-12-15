@@ -101,7 +101,7 @@ jobs:
           path: fakesnow-*.json
 
   fabric-sqlserver:
-    name: Layer 2 (experimental) - dbt-fabric on SQL Server 2022
+    name: Layer 2 (experimental) - dbt-sqlserver on SQL Server 2022 (Fabric proxy)
     runs-on: ubuntu-latest
     continue-on-error: true
     services:
@@ -126,7 +126,10 @@ jobs:
             curl -sSL "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/prod.list" | sudo tee /etc/apt/sources.list.d/mssql-release.list
             sudo apt-get update -q && sudo ACCEPT_EULA=Y apt-get install -y -q msodbcsql18 unixodbc-dev
           fi
-      - run: pip install -e . "dbt-core>=1.10.5,<1.13" dbt-fabric pyodbc
+      # dbt-fabric 1.12 only offers Entra ID auth, so it cannot log in to a local
+      # SQL Server. dbt-sqlserver (built on dbt-fabric) can, and runs the
+      # sqlserver__ macros, falling back to fabric__ where none exist.
+      - run: pip install -e . "dbt-core>=1.10.5,<1.13" dbt-sqlserver pyodbc
       - name: Wait for SQL Server and create databases
         run: |
           python - <<'PY'
@@ -145,13 +148,12 @@ jobs:
       - name: Profile
         run: |
           cat > fabric-profile.yml <<'YML'
-          type: fabric
+          type: sqlserver
           driver: ODBC Driver 18 for SQL Server
           server: localhost
           port: 1433
           database: tuva_ci
           schema: dbo
-          authentication: sql
           user: sa
           password: "Portability!2026"
           encrypt: true
@@ -159,10 +161,10 @@ jobs:
           threads: 4
           YML
       - name: Fixture
-        run: python -m tuva_portability.layer2.adapter_build tests/fixtures/epic_fixed --target fabric --profile-file fabric-profile.yml
+        run: python -m tuva_portability.layer2.adapter_build tests/fixtures/epic_fixed --target sqlserver --profile-file fabric-profile.yml
       - run: git clone --quiet --branch "$EPIC_BRANCH" "$EPIC_REPO" /tmp/epic
       - name: Epic connector models and tests
-        run: python -m tuva_portability.layer2.adapter_build /tmp/epic --target fabric --profile-file fabric-profile.yml --select package:epic_connector --json-out fabric-connector.json
+        run: python -m tuva_portability.layer2.adapter_build /tmp/epic --target sqlserver --profile-file fabric-profile.yml --select package:epic_connector --json-out fabric-connector.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
