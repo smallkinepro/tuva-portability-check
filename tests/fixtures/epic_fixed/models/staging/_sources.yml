@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: epic
+    database: "{{ var('input_database') }}"
+    schema: "{{ var('input_schema') }}"
+    tables:
+      - name: clarity_ser
+      - name: clarity_ser_spec
+      - name: zc_specialty
+      - name: order_results

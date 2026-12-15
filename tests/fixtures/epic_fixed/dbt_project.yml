@@ -1,0 +1,15 @@
+name: 'epic_fixed'
+version: '0.0.1'
+config-version: 2
+profile: 'default'
+
+vars:
+  input_database: tuva_demo
+  input_schema: epic
+
+models:
+  epic_fixed:
+    staging:
+      +materialized: ephemeral
+    final:
+      +materialized: table

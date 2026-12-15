@@ -1,0 +1,193 @@
+# Extra portability rules: only what Tuva Core's own linter does not cover.
+#
+# Tuva Core's scripts/portability_lint.py runs first, unchanged (see
+# upstream.py and vendor/tuva_core/). It already forbids iff, decode, nvl,
+# isnull, ifnull, charindex, position, getdate, datediff, dateadd, date_trunc,
+# extract, to_char, to_date, try_cast, safe_cast, listagg, string_agg,
+# group_concat, array_agg, substr, len and regexp_*; the keywords qualify,
+# ilike, current_date and current_timestamp; || and :: casts; dbt_utils
+# references; and raw trim/left/right/greatest/least/round. Do not repeat
+# those here.
+#
+# Each rule below says where it came from: "epic" for a fix made while
+# upgrading the Epic connector to Tuva 1.0, "agents" for Tuva Core's AGENTS.md
+# SQL Portability section, "dialect" for a documented warehouse difference.
+#
+# Sections
+#   functions   raw SQL call "name(" outside Jinja.            default: error
+#   keywords    bare word outside Jinja.                        default: error
+#   patterns    regex. view: sql (Jinja, comments and string
+#               contents blanked), jinja (only Jinja), or raw.  default: error
+#   references  macro namespace used inside Jinja / YAML.       default: warning
+#   ast_checks  checks on the compiled SQL syntax tree.         default: warning
+#   parse       grammar parse of compiled SQL per dialect.      default: error
+#
+# Every rule takes: severity (error|warning|info), message, enabled,
+# allowed_paths / exclude_paths (globs, repo-relative). Override or add rules
+# from a repo's .tuva-portability.yml ("rules: my-rules.yml").
+#
+# exempt_paths: the dialect layer, where per-warehouse spellings belong. SQL
+# rules are waived there. Adapter-prefixed macro bodies ({% macro
+# snowflake__x() %}) are waived everywhere.
+
+exempt_paths:
+  - "macros/cross_database_utils/*"
+  - "macros/cross_database_utils/**"
+
+functions:
+  # epic: the DuckDB-only practitioner name split (fixed in d14da00)
+  string_split: "DuckDB/T-SQL only, and the two disagree (T-SQL returns rows). Use {{ dbt.split_part() }}"
+  str_split: "DuckDB only; use {{ dbt.split_part() }}"
+  string_to_array: "Postgres/DuckDB only; use {{ dbt.split_part() }}"
+  regexp_split_to_array: "Postgres/DuckDB only; use {{ dbt.split_part() }}"
+  split: "not in Postgres, Redshift or Fabric; use {{ dbt.split_part() }}"
+  split_part: "raw split_part is missing on BigQuery and Fabric; use {{ dbt.split_part() }}"
+  array_length: "array functions are not portable (Fabric has no arrays); restructure, or use {{ dbt.split_part() }} with a negative index"
+  array_size: "array functions are not portable (Fabric has no arrays)"
+  cardinality: "array functions are not portable (Fabric has no arrays)"
+  list_extract: "DuckDB only"
+  array_extract: "DuckDB only"
+  element_at: "not portable; Fabric has no arrays"
+  unnest: "not in Snowflake or Fabric; restructure or dispatch a macro"
+  explode: "Databricks only; restructure or dispatch a macro"
+  flatten: "Snowflake only; restructure or dispatch a macro"
+  generate_series: "Postgres/DuckDB only; use dbt_utils.date_spine or a seed"
+  # epic: raw concat() of numeric and nullable parts (fixed in 9852460)
+  concat:
+    severity: warning
+    message: "raw concat(): BigQuery, Snowflake, Databricks and Redshift return null when any argument is null, Postgres and Fabric skip nulls, BigQuery rejects non-string args. Use {{ dbt.concat() }} with cast and coalesce()d parts"
+  concat_ws: "not in BigQuery; use {{ dbt.concat() }}"
+  # dialect: date math and formatting not in Tuva Core's list
+  date_diff: "use {{ dbt.datediff() }}"
+  timestampdiff: "use {{ dbt.datediff() }}"
+  timestamp_diff: "use {{ dbt.datediff() }}"
+  months_between: "use {{ dbt.datediff(a, b, 'month') }}"
+  age: "Postgres/DuckDB only; use {{ dbt.datediff() }}"
+  date_add: "use {{ dbt.dateadd() }}"
+  date_sub: "use {{ dbt.dateadd() }} with a negative interval"
+  add_months: "use {{ dbt.dateadd('month', n, d) }}"
+  timestamp_add: "use {{ dbt.dateadd() }}"
+  date_part: "raw date_part is missing on BigQuery and Fabric; use {{ dbt.date_part() }}"
+  last_day: "use {{ dbt.last_day() }}"
+  sysdate: "use {{ dbt.current_timestamp() }}"
+  now: "use {{ dbt.current_timestamp() }}"
+  to_varchar: "use a cast through {{ dbt.type_string() }}"
+  format_date: "use a cast through {{ dbt.type_string() }}"
+  date_format: "use a cast through {{ dbt.type_string() }}"
+  strftime: "DuckDB/SQLite only; use a cast through {{ dbt.type_string() }}"
+  strptime: "DuckDB only; use the_tuva_project.try_to_cast_date()"
+  to_timestamp: "use cast(x as {{ dbt.type_timestamp() }}) or the_tuva_project.try_to_cast_*"
+  parse_date: "BigQuery only; use the_tuva_project.try_to_cast_date()"
+  try_convert: "T-SQL only; use {{ dbt.safe_cast() }}"
+  convert: "T-SQL only; use cast()"
+  nvl2: "use case when ... end"
+  instr: "use {{ dbt.position() }}"
+  strpos: "use {{ dbt.position() }}"
+  regexp_matches: "use the_tuva_project.apply_regex()"
+  regexp_contains: "use the_tuva_project.apply_regex()"
+  contains: "not portable; use {{ dbt.position() }} > 0 or like"
+  starts_with: "not portable; use like 'x%'"
+  startswith: "not portable; use like 'x%'"
+  ends_with: "not portable; use like '%x'"
+  endswith: "not portable; use like '%x'"
+  md5:
+    severity: warning
+    message: "returns bytes on BigQuery; use {{ dbt.hash() }} or the_tuva_project hash macros"
+  sha2: "not portable; use {{ dbt.hash() }} or a dispatched macro"
+  sha256: "not portable; use {{ dbt.hash() }} or a dispatched macro"
+  hash: "warehouse-specific; use {{ dbt.hash() }}"
+  newid: "T-SQL only and non-deterministic"
+  uuid: "non-portable and non-deterministic"
+  gen_random_uuid: "non-portable and non-deterministic"
+  random: "non-portable and non-deterministic"
+  rand: "non-portable and non-deterministic"
+  format: "dialect-specific semantics; use casts and {{ dbt.concat() }}"
+  read_csv: "DuckDB only"
+  read_csv_auto: "DuckDB only"
+  read_parquet: "DuckDB only"
+
+keywords:
+  # dialect
+  rlike: "not portable; use the_tuva_project.apply_regex()"
+  limit: "not in Fabric/SQL Server; use a row_number() filter or a dispatched macro"
+  top: "T-SQL only; use a row_number() filter"
+  interval: "date math through interval literals is not portable; use {{ dbt.dateadd() }} / {{ dbt.datediff() }}"
+  lateral: "lateral joins/views are not portable; restructure"
+  pivot: "pivot syntax differs per warehouse; use case expressions"
+  unpivot: "unpivot syntax differs per warehouse; use union all or a dispatched macro"
+
+patterns:
+  array_index:
+    # epic: string_split(prov_name, ' ')[1]
+    regex: '(?<=[\w\)\]])\[\s*[^\]\[]+\]'
+    message: "array subscripts are not portable: 1-based on DuckDB/Postgres/Redshift, 0-based on Snowflake/Databricks/BigQuery, and Fabric has no arrays. Use {{ dbt.split_part() }}"
+  trailing_comma:
+    # epic: stg_epic__clarity_edg and stg_epic__clarity_ser (fixed in d862aa6)
+    regex: ',\s*(?=\bfrom\b|\)|\Z)'
+    flags: i
+    message: "trailing comma: DuckDB, BigQuery and Snowflake accept it, Postgres, Redshift, Databricks and Fabric reject it"
+  jinja_in_sql_comment:
+    # epic: commented sha_hash_512 calls still rendered (fixed in d14da00)
+    regex: '--[^\n]*\{\{'
+    view: raw
+    message: "Jinja inside a -- comment still renders, and its output can land in the SQL; use {# ... #}"
+  typed_date_literal:
+    regex: "\\b(date|timestamp)\\s+'"
+    flags: i
+    message: "typed literals (date '2020-01-01') are not in Fabric; use cast('...' as date)"
+  boolean_literal:
+    # agents: public _flag fields are 1/0 integers, cast with dbt.type_int()
+    regex: '\b(true|false)\b'
+    flags: i
+    severity: warning
+    message: "Fabric/SQL Server has no boolean literals, and Tuva public _flag fields are 1/0 integers; use 1/0"
+  nulls_ordering:
+    regex: '\bnulls\s+(first|last)\b'
+    flags: i
+    message: "not in Fabric/SQL Server; order by a case expression first"
+  distinct_on:
+    regex: '\bdistinct\s+on\s*\('
+    flags: i
+    message: "Postgres/DuckDB only; use row_number()"
+  group_by_all:
+    regex: '\b(group|order)\s+by\s+all\b'
+    flags: i
+    message: "group/order by all is not in Redshift, Postgres or SQL Server; list the columns"
+  star_exclude:
+    regex: '\*\s*(exclude|except|replace)\s*\('
+    flags: i
+    message: "select * exclude/except/replace is dialect-specific; list the columns"
+  double_quoted_string:
+    regex: '(=|<>|!=|\bin\s*\(|,)\s*"[^"\n]*\s[^"\n]*"'
+    flags: i
+    severity: warning
+    message: "double quotes are string literals on BigQuery/Databricks but identifiers elsewhere; use single quotes for strings"
+  quoted_boolean_var:
+    # agents: feature vars must be native YAML booleans; use tuva_boolean_var
+    regex: 'var\(\s*[''"](claims_enabled|clinical_enabled|provider_attribution_enabled|parity_enabled|data_quality_enabled|enable_data_quality_failure_keys|use_coderx_enterprise)[''"][^)]*\)\s*(==|!=|\|\s*as_bool)'
+    view: jinja
+    severity: warning
+    message: "Tuva feature vars are native booleans; use the_tuva_project.tuva_boolean_var() instead of comparing var() directly"
+
+references: {}
+
+ast_checks:
+  nullable_concat:
+    severity: warning
+    message: "concatenation of parts that can be null"
+  unknown_function:
+    severity: info
+    message: "function not in SQLGlot's catalog for this dialect; confirm it exists on the target"
+    # Per dialect (SQLGlot name or target name) or "all". These are what dbt's
+    # own cross-database macros emit, so they are known-good on that warehouse.
+    allow:
+      tsql: [string_split, value]
+      databricks: [get]
+
+parse:
+  sqlglot_parse:
+    severity: error
+    message: "SQLGlot could not parse the compiled SQL in this dialect"
+  sqlfluff_parse:
+    severity: warning
+    message: "SQLFluff found unparsable SQL for this dialect"

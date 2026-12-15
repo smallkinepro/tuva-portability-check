@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tuva-portability-check"
+version = "0.1.0"
+description = "Offline cross-warehouse portability checks for Tuva Project dbt repos"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+dependencies = ["sqlglot>=26", "sqlfluff>=3", "pyyaml>=6"]
+
+[project.optional-dependencies]
+adapters = [
+  "dbt-core>=1.10.5,<1.13",
+  "dbt-duckdb", "dbt-postgres", "dbt-snowflake", "dbt-bigquery", "dbt-redshift",
+  "dbt-databricks", "dbt-fabric", "dbt-sqlserver",
+]
+fakesnow = ["dbt-core>=1.10.5,<1.13", "dbt-snowflake", "fakesnow"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+tuva-portability = "tuva_portability.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tuva_portability = ["rules.yml", "vendor/tuva_core/*.yml", "vendor/tuva_core/LICENSE", "vendor/tuva_core/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "dbt: needs dbt-core and the warehouse adapters (the [adapters] extra)",
+  "fakesnow: needs dbt-snowflake and fakesnow (the [fakesnow] extra)",
+]
