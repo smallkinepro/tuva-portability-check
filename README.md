@@ -7,6 +7,116 @@ else that depends on ``the_tuva_project``.
 
 Private to smallkinepro. Nothing here is published upstream.
 
+## How to use
+
+### 1. Quick start
+
+Clone this repo and the Tuva dbt repo you want to check, side by side:
+
+```bash
+git clone https://github.com/smallkinepro/tuva-portability-check.git
+git clone --branch upgrade-tuva-1.0 https://github.com/smallkinepro/tuva_epic_connector.git
+
+cd tuva-portability-check
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[adapters]"     # dbt-core 1.12 and the 8 warehouse adapters
+
+tuva-portability check ../tuva_epic_connector
+```
+
+Exit code:
+
+- `0`: no errors (warnings and info may still be listed).
+- `1`: at least one error, or a target failed to compile offline. Use `--fail-on warning` to also fail on warnings, or `--fail-on never` to always exit 0.
+
+Other commands:
+
+```bash
+tuva-portability check ../tuva_epic_connector --targets all --md-out report.md --json-out report.json
+tuva-portability check ../tuva_epic_connector --lint-only   # source lint only, no dbt needed
+tuva-portability rules                                      # list the extra lint rules
+```
+
+The checked repo is never modified. More options are listed under [Quick start](#quick-start) below.
+
+### 2. Reading the report
+
+The text report is printed to the terminal. Progress lines from the column passes go to stderr. `--md-out` writes a Markdown table and `--json-out` writes every finding as JSON.
+
+Each finding has a severity:
+
+- **error**: SQL that fails on at least one supported warehouse, or a compile or parse failure. Fails the run by default.
+- **warning**: likely portability problem that depends on the data or the warehouse, such as concatenating parts that can be null.
+- **info**: worth knowing but usually fine, such as `dbt_utils` references. Hidden unless you pass `--show-info`.
+
+To suppress a finding, add `.tuva-portability.yml` to the checked repo (or pass `--config FILE`):
+
+```yaml
+ignore:
+  - rule: nullable_concat
+    paths: ["models/final/lab_result.sql", "models/intermediate/**"]
+severity:
+  trim: info        # keep the finding but stop counting it as a warning
+```
+
+Line and file pragmas are listed under [Suppressing findings](#suppressing-findings).
+
+### 3. Optional Layer 2: local stand-ins
+
+Run these after Layer 1 is clean. They build the project on a free local engine.
+
+```bash
+# Snowflake stand-in (fakesnow, in process)
+pip install -e ".[fakesnow]"
+python -m tuva_portability.layer2.fakesnow_build ../tuva_epic_connector --select package:epic_connector --sample-row
+
+# Spark session stand-in (experimental; needs Java) and SQL Server stand-in
+# (experimental; needs Docker and the ODBC driver). Both run in this repo's CI:
+# see .github/workflows/ci.yml. Locally:
+python -m tuva_portability.layer2.adapter_build ../tuva_epic_connector --target spark --profile-file spark-profile.yml --no-source-database --vars '{input_database: null}' --select package:epic_connector
+python -m tuva_portability.layer2.adapter_build ../tuva_epic_connector --target sqlserver --profile-file sqlserver-profile.yml --select package:epic_connector
+```
+
+A profile file is a YAML mapping for one dbt output. The CI workflow shows both. Details: [Layer 2: local stand-ins](#layer-2-local-stand-ins).
+
+### 4. In another repo's GitHub Actions
+
+This repo is private, so the workflow needs read access to it (for example a token stored as a secret with read access to `smallkinepro/tuva-portability-check`).
+
+```yaml
+name: portability
+on: [push, pull_request]
+jobs:
+  portability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "tuva-portability-check[adapters] @ git+https://x-access-token:${{ secrets.TPC_TOKEN }}@github.com/smallkinepro/tuva-portability-check.git"
+      - run: tuva-portability check . --md-out portability.md
+      - run: cat portability.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+```
+
+### 5. Worked example: Epic connector, upgrade-tuva-1.0
+
+```bash
+git clone --branch upgrade-tuva-1.0 https://github.com/smallkinepro/tuva_epic_connector.git
+cd tuva-portability-check && . .venv/bin/activate
+tuva-portability check ../tuva_epic_connector --targets all
+echo $?
+```
+
+Result on head `0d5e6ae`: all 8 targets compile offline, and the report ends with
+
+```
+Source files linted: 45. Findings: 0 error, 10 warning, 3 info
+```
+
+so the exit code is 0. The warnings are nullable concatenations in four key columns and raw `trim()` in `patient.sql`. With `--fail-on warning` the exit code is 1.
+
 ## Quick start
 
 ```bash
@@ -172,8 +282,6 @@ evidence, not proof: it reports which adapter and macro branch ran.
 | BigQuery | none | static checks only (goccy/bigquery-emulator cannot run dbt build today) |
 | Redshift | none | static checks only (no faithful local executor) |
 
-Off limits without David's yes: LocalStack, Databricks Free Edition, real cloud
-warehouses, anything that needs a sign-up or costs money.
 
 ### Snowflake on fakesnow
 
@@ -218,6 +326,13 @@ split, trailing comma and raw concat (adapted from tuva-health/epic_connector,
 Apache-2.0); `tests/fixtures/epic_fixed` holds the fixed versions. CI requires the
 first to fail and the second to pass, and also checks the real
 `upgrade-tuva-1.0` branch with the pre-fix practitioner model swapped in.
+
+## Out of scope
+
+- LocalStack.
+- Databricks Free Edition.
+- Redshift Serverless or any other real cloud warehouse.
+- Any service that needs a sign-up, a trial, or payment.
 
 ## License
 
